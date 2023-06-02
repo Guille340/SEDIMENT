@@ -217,7 +217,11 @@ function [x,y,Z] = getSedType2d(gridLims,filePath)
         x = below360(netcdf.getVar(ncid,xid,xstart,xcount),'deg'); % longitude vector from selected area (ascending)  
         y = flipud(netcdf.getVar(ncid,yid,ystart,ycount)); % latitude vector from selected area (descending)
         Z = flipud(netcdf.getVar(ncid,qid,[xstart ystart],[xcount ycount])'); % bathymetry data from selected area  
-    end  
+    end
+
+    % Unique angles
+    [x, iUnique] = unique(x, 'stable');
+    Z = Z(:, iUnique);
     
     % Close NetCDF File
     netcdf.close(ncid) % close netcdf file
