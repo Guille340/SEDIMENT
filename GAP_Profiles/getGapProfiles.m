@@ -1,77 +1,61 @@
-function GeoacProfiles = getGeoacousticProfiles(EnvConfig, ...
-    DepthProfiles, WaterProfiles, SedTypeProfiles)
+function GapProfiles = getGapProfiles(...
+    BtyProfiles, HapProfiles, SbdProfiles, EnvConfig)
 
 % Parameters
 G = 9.81; % acceleration of gravity [m s-2]
 PA_TO_MPA = 1e-6; % [Pa] to [MPa] conversion
 GCM3_TO_KGM3 = 1e3; % [g cm-3] to [kg m-3] conversion
-Layers = EnvConfig.Layers;
+depthStep = EnvConfig.envDepthStep;
 region = EnvConfig.region;
 
-nTransects = length(WaterProfiles);
-nEnvs = length(Layers(1).composition);
-nLayers = length(Layers); % number of sediment and rock layers
-GeoacProfiles = repmat(initialiseGeoacProfile,nTransects,nEnvs);
-for k = 1:nTransects
-    for m = 1:nEnvs
+nTransects = length(SbdProfiles);
+GapProfiles = repmat(initialiseGapProfile(), nTransects, 1);
+for m = 1:nTransects
+    nRanges = length(SbdProfiles(m).Slices);
+    for n = 1:nRanges
 
         % Parameters
-        z0 = -DepthProfiles(k).depth(m); % depth of seafloor
-        sedType = SedTypeProfiles(k).sedimentType(m);
-        % sedThick = SedThickProfiles(k).sedimentThickness(m);
+        z0 = -BtyProfiles(m).depth(n); % depth of seafloor
 
-        % Water Column Properties
-        isValid = ~isnan(WaterProfiles(k).soundspeed(m,:));
-        zw = WaterProfiles(k).depth(isValid)';
-        cw = WaterProfiles(k).soundspeed(m, isValid)';
-        rhow = WaterProfiles(k).density(m, isValid)';
-        alphaw = WaterProfiles(k).absorption(m, isValid)';
+        % Water column properties
+        zw = HapProfiles(m).Slices(n).Layers(1).depth(:);
+        cw = HapProfiles(m).Slices(n).Layers(1).soundspeed(:);
         cw0 = interp1(zw, cw, z0, 'linear', cw(end)); % water sound speed at seafloor [m/s]
 
         % Build Output Structure (Water Layer)
-        GeoacProfiles(k,m).id = m;
-        GeoacProfiles(k,m).name = sprintf('Env%0.2d', m);
-        GeoacProfiles(k,m).maxRange = EnvConfig.maxRange;
-        GeoacProfiles(k,m).bearing = WaterProfiles(k).bearing;
-        GeoacProfiles(k,m).Layers(1).name = 'water';
-        GeoacProfiles(k,m).Layers(1).isHalfSpace = false;
-        GeoacProfiles(k,m).Layers(1).rmsRoughness = 0;
-        GeoacProfiles(k,m).Layers(1).depth = zw;
-        GeoacProfiles(k,m).Layers(1).comprSpeed = cw;
-        GeoacProfiles(k,m).Layers(1).shearSpeed = [];
-        GeoacProfiles(k,m).Layers(1).density = rhow;
-        GeoacProfiles(k,m).Layers(1).comprAtten = alphaw;
-        GeoacProfiles(k,m).Layers(1).shearAtten = []; 
-
+        GapProfiles(m).longitude = SbdProfiles(m).longitude;
+        GapProfiles(m).latitude = SbdProfiles(m).latitude;
+        GapProfiles(m).region = region;
+        GapProfiles(m).bearing = SbdProfiles(m).bearing;
+        GapProfiles(m).Slices(n,1).range = SbdProfiles(m).Slices(n).range;
+        
         p_top = 0; % overburden pressure of sediment and rock
         z_top = 0; % depth of interface with overlaying layer
     
-        for n = 1:nLayers
-            % Layer Properties
-            layerType = Layers(n).type(m);
-            composition = Layers(n).composition(m);
-            origin = Layers(n).origin(m);
-            thickness = Layers(n).thickness(m);
-            depthStep = Layers(n).depthStep(m);
+        nLayers = length(SbdProfiles(m).Slices(n).Layers); % number of sediment and rock layers
+        for q = 1:nLayers
 
-            % Depths within layer
-            if n < nLayers
-                z_last = floor(thickness/depthStep)*depthStep; % depth above bottom interface
-                z_in = round([0: depthStep: z_last, thickness]', 1);
-                z_in = unique(round(z_in), 'stable'); % depth in layer (from top)
+            % Layer properties
+            isHalfSpace = SbdProfiles(m).Slices(n).Layers(q).isHalfSpace;
+            rmsRoughness = SbdProfiles(m).Slices(n).Layers(q).rmsRoughness;
+            layerType = SbdProfiles(m).Slices(n).Layers(q).type;
+            origin = SbdProfiles(m).Slices(n).Layers(q).origin;
+            composition = SbdProfiles(m).Slices(n).Layers(q).composition;
+            thickness = SbdProfiles(m).Slices(n).Layers(q).thickness;
+
+            % Depths within layer (z_in)
+            if q < nLayers
+                nDepths = ceil(thickness/depthStep);
+                z_in = round([(0:nDepths-1)*depthStep, thickness]', 1);
             else % last layer (half space)
                 z_in = 0;
             end
+
+            % Absolute depths (z)
             z = z_in + z_top;
             z_bot = z(end); % depth of bottom interface
             
             if layerType == 1 % sediment
-
-                % Origin and composition of layer (auto)
-                [comp, orig] = decodeSedType(sedType);
-                if composition == -1, composition = comp;     end
-                if origin      == -1, origin      = orig;     end
-                % if thickness   == -1, thickness   = sedThick; end
 
                 % Region
                 if strcmpi(region, 'continent')
@@ -82,71 +66,47 @@ for k = 1:nTransects
 
                 % Surface Sediment Properties
                 SurfSedProp = sedimentProperties(composition, sedimentRegion);
-                rhog_kgm3 = SurfSedProp.grainDensity_gcm3 * GCM3_TO_KGM3;
-
-                % Compressional Velocity
-                cp = velocityComp_sedi(z, origin, composition, cw0);
-
-                % Shear Velocity
-                cs = velocityShear_sedi(z, cp, origin, composition);
-
-                % Density
-                rho = density_sedi(cp, origin);
-
-                % Compressional Attenuation
-                [alphap, kp, kp0] = absorptionComp_sedi(z, cp, origin, ...
-                    composition, region);
-
-                % Shear Attenuation
-                alphas = absorptionShear_sedi(cs, kp, kp0, origin, composition);
+                rhog_kgm3 = SurfSedProp.grainDensity_gcm3 * GCM3_TO_KGM3; % grain density (kg m-3)
+                cp = velocityComp_sedi(z, origin, composition, cw0); % compressional velocity (m s-1)
+                cs = velocityShear_sedi(z, cp, origin, composition); % shear velocity (m s-1)
+                rho = density_sedi(cp, origin); % density (kg m-3)
+                [alphap, kp, kp0] = absorptionComp_sedi(z, cp, origin, composition, region); % compressional attenuation (dB/wavelength)
+                alphas = absorptionShear_sedi(cs, kp, kp0, origin, composition); % shear attenuation (dB/wavelength)
                 
             else % layerType = 2 (rock)
 
                 % Rock Properties
                 RockProp = rockProperties(origin, composition);
-                rhog_kgm3 = RockProp.grainDensity_gcm3 * GCM3_TO_KGM3;
-
-                % Compressional Velocity
-                cp = velocityComp_rock(z, origin, composition, p_top);
-
-                % Shear Velocity
-                cs = velocityShear_rock(cp, origin, composition);
-
-                % Density
-                rho = density_rock(z, cp, origin, composition);
-
-                % Compressional Attenuation
-                [alphap, kp, kp0] = absorptionComp_rock(z, cp, origin, ...
-                    composition);
-
-                % Shear Attenuation
-                alphas = absorptionShear_rock(cs, kp, kp0, origin, composition);
+                rhog_kgm3 = RockProp.grainDensity_gcm3 * GCM3_TO_KGM3; % grain density (kg m-3)
+                cp = velocityComp_rock(z, origin, composition, p_top); % compressional velocity (m s-1)
+                cs = velocityShear_rock(cp, origin, composition); % shear velocity (m s-1)
+                rho = density_rock(z, cp, origin, composition); % density (kg m-3)
+                [alphap, kp, kp0] = absorptionComp_rock(z, cp, origin, composition); % compressional attenuation (dB/wavelength)
+                alphas = absorptionShear_rock(cs, kp, kp0, origin, composition); % shear attenuation (dB/wavelength)
 
             end
 
+            % Calculate parameters for next loop
             p_layer = thickness * G * rhog_kgm3 * PA_TO_MPA; % layer pressure [MPa]
             p_top = p_top + p_layer; % overburden pressure in MPa
             z_top = z_bot;
 
             % Layer Name
-            name = layerName(layerType, origin, composition);
-
-            % Is Half Space?
-            isHalfSpace = false;
-            if n == nLayers
-                isHalfSpace = true; % last layer is alway half space           
-            end
+            full_name = sprintf('%s (%s)', ...
+                SbdProfiles(m).Slices(n).Layers(q).name, ...
+                layerName(layerType, origin, composition));
 
             % Build Output Structure
-            GeoacProfiles(k,m).Layers(n+1).name = name;
-            GeoacProfiles(k,m).Layers(n+1).isHalfSpace = isHalfSpace;
-            GeoacProfiles(k,m).Layers(n+1).rmsRoughness = 0;
-            GeoacProfiles(k,m).Layers(n+1).depth = z_in;
-            GeoacProfiles(k,m).Layers(n+1).comprSpeed = cp;
-            GeoacProfiles(k,m).Layers(n+1).shearSpeed = cs;
-            GeoacProfiles(k,m).Layers(n+1).density = rho;
-            GeoacProfiles(k,m).Layers(n+1).comprAtten = alphap;
-            GeoacProfiles(k,m).Layers(n+1).shearAtten = alphas;  
+            GapProfiles(m).Slices(n,1).Layers(q,1).name = full_name;
+            GapProfiles(m).Slices(n,1).Layers(q,1).isHalfSpace = isHalfSpace;
+            GapProfiles(m).Slices(n,1).Layers(q,1).rmsRoughness = rmsRoughness;
+            GapProfiles(m).Slices(n,1).Layers(q,1).depth = z_in;
+            GapProfiles(m).Slices(n,1).Layers(q,1).comprSpeed = cp;
+            GapProfiles(m).Slices(n,1).Layers(q,1).shearSpeed = cs;
+            GapProfiles(m).Slices(n,1).Layers(q,1).density = rho;
+            GapProfiles(m).Slices(n,1).Layers(q,1).comprAtten = alphap;
+            GapProfiles(m).Slices(n,1).Layers(q,1).shearAtten = alphas;
+
         end
     end
 end
@@ -166,6 +126,7 @@ function cp = velocityComp_sedi(z, origin, composition, cw0)
     % Compute compressional sound speed
     if any(composition == (1:4)) && z(end) <= zmax % coarse sand to silty sand
         K = cp0_kms / 0.05^0.015;
+        z(z <= 0.05) = 0.05;
         cp_kms = K * z.^0.015; % sound speed [m/s]
     else
         if origin == 1 % calcareous (biogenous)
@@ -203,6 +164,7 @@ function cs = velocityShear_sedi(z, cp, origin, composition)
     zchalk = 300; % depth for persistent chalk and limestone [m]
 
     if any(composition == (1:4)) && z(end) <= zmax % coarse sand to silty sand
+        z(z <= 0.05) = 0.05;
         cs_kms = 128 * z.^0.28 / KMS_TO_MS;
         cpcs_ratio = cp_kms ./ cs_kms;
 
@@ -441,6 +403,11 @@ function cp = velocityComp_rock(z, origin, composition, p_top)
 % origin: rock origin (1 = sedimentary, 2 = metamorphic, 3 = igneous)
 % composition: rock composition (e.g., for origin = 3 composition = 1 is basalt)
 % topPressure: overburden pressure (due to solid only) [MPa]
+
+% Parameters
+G = 9.81; % acceleration of gravity [m s-2]
+PA_TO_MPA = 1e-6; % [Pa] to [MPa] conversion
+GCM3_TO_KGM3 = 1e3; % [g cm-3] to [kg m-3] conversion
 
 % Rock properties
 RockProp = rockProperties(origin, composition);
@@ -718,17 +685,21 @@ por = RockProp.porosityRatio;
 cp_kms = cp / KMS_TO_MS;
 
 % Surface attenuation constant kp0
-if origin == 1
+if origin == 1 % sedimentary
     if composition == 6 % chalk
         kp0 = 0.08; % from Hamilton (1980)
     elseif composition == 7 % limestone
         kp0 = 0.035; % from limestone (0.05) and hard limestone (0.02) (Hamilton, 1980)
+    else % any other sedimentary rock
+        kp0 = 0.04; % for completeness (review)
     end
-elseif origin == 3
+elseif origin == 3 % igneous
     if composition == 1 % basalt
         kp0 = 0.02; % from Hamilton (1980)
+    else % any other igneous rocks
+        kp0 = 0.025; % for completeness (review)
     end
-else
+else % metamorphic
     if por < 0.36 % rocks fall within this range
         kp0 = 1.29*por;
     elseif por >= 0.36 && por < 0.467 % for completeness (por > 0.36)
@@ -892,82 +863,3 @@ function name = layerName(layerType, origin, composition)
         end
     end
 end
-
-% Fields in SeabedProfiles (one element per environment)
-% longitude
-% latitude
-% range
-% bearing
-% Layers
-% startPoint
-% endPoint
-% maxRange
-% rangeStep
-
-% Fields in Layers (sediment, basement)
-% layerType
-% layerMaterial
-% layerThickness
-% depthFromTop
-% depth
-% soundSpeedComp
-% soundSpeedShear
-% density
-% absorptionComp
-% absorptionShear
-
-
-% DepthProfiles(k).longitude = xp0; % geodetic horizontal positions in transect k
-% DepthProfiles(k).latitude = yp0; % geodetic vertical positions in transect k
-% DepthProfiles(k).range = rangesInTransect; % distances in transect k [P(k),1]
-% DepthProfiles(k).bearing = below360(round(bearing1(k),3),'deg+');
-% DepthProfiles(k).depth = interp2(X,Y,Z,xp0,yp0,interpMethod);
-% DepthProfiles(k).startPoint = single([yp0(1), xp0(1)]);
-% DepthProfiles(k).endPoint = single([yp0(end), xp0(end)]);
-% DepthProfiles(k).maxRange = maxRanges(k);
-% DepthProfiles(k).rangeStep = rangeStep;
-% DepthProfiles(k).interpMethod = interpMethod;
-
-% WaterProfiles(m).longitude = TempProfiles(m).longitude;
-% WaterProfiles(m).latitude = TempProfiles(m).latitude;
-% WaterProfiles(m).range = TempProfiles(m).range;
-% WaterProfiles(m).bearing = TempProfiles(m).bearing;
-% WaterProfiles(m).depth = TempProfiles(m).depth;
-% WaterProfiles(m).temperature = TempProfiles(m).data;
-% WaterProfiles(m).salinity = SaltProfiles(m).data;
-% WaterProfiles(m).soundspeed = c;
-% WaterProfiles(m).density = rho;
-% WaterProfiles(m).absorption = alpha;
-% WaterProfiles(m).period = TempProfiles(m).period;
-% WaterProfiles(m).startPoint = TempProfiles(m).startPoint;
-% WaterProfiles(m).endPoint = TempProfiles(m).endPoint;
-% WaterProfiles(m).maxRange = TempProfiles(m).maxRange;
-% WaterProfiles(m).rangeStep = TempProfiles(m).rangeStep;
-% WaterProfiles(m).soundSpeedFormula = speForm;
-% WaterProfiles(m).densityFormula = denForm;
-% WaterProfiles(m).absorptionFormula = absForm;
-
-% SedTypeProfiles(k).longitude = xp0; % geodetic horizontal positions in transect k
-% SedTypeProfiles(k).latitude = yp0; % geodetic vertical positions in transect k
-% SedTypeProfiles(k).range = rangesInTransect; % distances in transect k [P(k),1]
-% SedTypeProfiles(k).bearing = below360(round(bearing1(k),3),'deg+');
-% SedTypeProfiles(k).sedimentType = interp2(X,Y,Z,xp0,yp0,'nearest');
-% SedTypeProfiles(k).startPoint = single([yp0(1), xp0(1)]);
-% SedTypeProfiles(k).endPoint = single([yp0(end), xp0(end)]);
-% SedTypeProfiles(k).maxRange = maxRanges(k);
-% SedTypeProfiles(k).rangeStep = rangeStep;
-% SedTypeProfiles(k).interpMethod = 'nearest';
-
-% SedThickProfiles(k).longitude = xp0; % geodetic horizontal positions in transect k
-% SedThickProfiles(k).latitude = yp0; % geodetic vertical positions in transect k
-% SedThickProfiles(k).range = rangesInTransect; % distances in transect k [P(k),1]
-% SedThickProfiles(k).bearing = below360(round(bearing1(k),3),'deg+');
-% SedThickProfiles(k).sedimentThickness = interp2(X,Y,Z,xp0,yp0,interpMethod);
-% SedThickProfiles(k).startPoint = single([yp0(1), xp0(1)]);
-% SedThickProfiles(k).endPoint = single([yp0(end), xp0(end)]);
-% SedThickProfiles(k).maxRange = maxRanges(k);
-% SedThickProfiles(k).rangeStep = rangeStep;
-% SedThickProfiles(k).interpMethod = interpMethod;
- 
-
-

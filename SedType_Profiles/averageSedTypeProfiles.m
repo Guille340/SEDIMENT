@@ -1,43 +1,28 @@
-function ProfilesAvg = averageSedTypeProfiles(Profiles, nEnv)
+function SedTypeProfilesAvg = averageSedTypeProfiles(SedTypeProfiles, envRangeStep, maxRange)
 
-    % Variables
-    maxRange = Profiles.maxRange;
-    envStep = maxRange/nEnv;
-    
-    % Environment Ranges (central, start, end)
-    r = envStep/2 : envStep : maxRange;
-    r1 = 0 : envStep : maxRange - envStep;
-    r2 = envStep : envStep : maxRange;
+    % Environment Ranges (start, end)
+    maxEnvRange = ceil(maxRange/envRangeStep) * envRangeStep;
+    r1 = 0 : envRangeStep : maxEnvRange - envRangeStep;
+    r2 = envRangeStep : envRangeStep : maxEnvRange;
+    nEnv = length(r1);
     
     % Process Average Profiles
-    nTransects = length(Profiles);
+    nTransects = length(SedTypeProfiles);
+    SedTypeProfilesAvg = repmat(initialiseSedTypeProfile(), nTransects, 1);
     for m = 1:nTransects
-        % Positions
-        [lat, lon] = vincentyDirect(Profiles(m).latitude(1), ...
-            Profiles(m).longitude(1), Profiles(m).bearing, r, ...
-            'warning', false);
-        [lat1, lon1] = vincentyDirect(Profiles(m).latitude(1), ...
-            Profiles(m).longitude(1), Profiles(m).bearing, r1, ...
-            'warning', false);
-        [lat2, lon2] = vincentyDirect(Profiles(m).latitude(1), ...
-            Profiles(m).longitude(1), Profiles(m).bearing, r2, ...
-            'warning', false);
     
         % Parameters
         sedType = zeros(nEnv, 1);
         for n = 1:nEnv
-            ind = Profiles(m).range >= r1(n) & Profiles(m).range < r2(n);
-            sedType(n,1) = mode(Profiles(m).sedimentType(ind));
+            ind = SedTypeProfiles(m).range >= r1(n) & SedTypeProfiles(m).range < r2(n);
+            sedType(n,1) = mode(SedTypeProfiles(m).sedimentType(ind));
         end
     
         % Build ProfilesAvg Structure
-        ProfilesAvg(m) = Profiles(m);
-        ProfilesAvg(m).longitude = lon;
-        ProfilesAvg(m).latitude = lat;
-        ProfilesAvg(m).range = r;
-        ProfilesAvg(m).sedimentType = sedType;
-        ProfilesAvg(m).startPoint = [lat1, lon1];
-        ProfilesAvg(m).endPoint = [lat2, lon2];
-        ProfilesAvg(m).rangeStep = envStep;
+        SedTypeProfilesAvg(m).latitude = SedTypeProfiles(m).latitude;
+        SedTypeProfilesAvg(m).longitude = SedTypeProfiles(m).longitude;
+        SedTypeProfilesAvg(m).bearing = SedTypeProfiles(m).bearing;
+        SedTypeProfilesAvg(m).range = r1;
+        SedTypeProfilesAvg(m).sedimentType = sedTypes;
     end
 end

@@ -1,30 +1,22 @@
-%  DepthProfile = initialiseDepthProfile()
+%  SedThickProfile = initialiseSedThickProfile()
 %
 %  DESCRIPTION
-%  Initialises a DEPTHPROFILE structure containing geographic positions, 
-%  relative distances and angles, bathymetry data, and configuration 
-%  information for a radial transect and its query points. The structure is 
-%  initialised with empty values.
+%  Initialises a SEDTHICKPROFILE structure containing geographic positions, 
+%  relative distances and angles, and sediment thickness data for each 
+%  horizontal transect and seabed layer. 
 %
 %  INPUT VARIABLES
 %  - None
 %
 %  OUTPUT VARIABLES
-%  - DepthProfile: one-element depth profilie structure with the fields
-%    # Longitude: vector of longitudes for the points in the transect [deg]
-%    # Latitude: vector of latitudes for the points in the transect [deg]
-%    # Range: vector of distances between each point in the transect and
-%      the start of the transect [m]
-%    # Bearing: geographic angle of the transect (0 = North, 90 = East).
-%    # Depth: vector of depths for the points in the transect [m]
-%    # StartPoint: two-element vector containing the latitude and longitude
-%      of the start point of the transect [deg]
-%    # EndPoint: two-element vector containing the latitude and longitude
-%      of the end point of the transect [deg]
-%    # MaxRange: length of the transect [m]
-%    # RangeStep: distance between consecutive points in a transect [m]
-%    # InterpMethod: grid interpolation method ('nearest' or 'linear').
-%     
+%  - SedThickProfile (level 1): one-element surface sediment type profile 
+%    structure with the fields
+%    # latitude: geographic latitude of source location (deg).
+%    # longitude: geographic longitude of source location (deg).
+%    # bearing: geographic angle of the transect (0 = North, 90 = East).
+%    # range: vector of ranges (m).
+%    # sedimentThickness: vector of sediment thicknesses.
+%    
 %  FUNCTION DEPENDENCIES
 %  - None
 %
@@ -32,17 +24,24 @@
 %  - None
 %  
 %  FUNCTION CALLS
-%  1. DepthProfile = initialiseDepthProfile()
+%  1. SedThickProfile = initialiseSedThickProfile()
+  
+%  VERSION 2.0
+%  Guillermo Jimenez Arranz
+%  email: gjarranz@gmail.com
+%  02 Dec 2025
+%  - Simplify profile structure by getting rid of redundant fields.
 %
-%  See also initialiseDepthConfig
-   
 %  VERSION 1.0
 %  Guillermo Jimenez Arranz
 %  email: gjarranz@gmail.com
 %  13 Apr 2023
 
-function ThickProfile = initialiseSedThickProfile()
+function SedThickProfile = initialiseSedThickProfile()
 
-ThickProfile = struct('longitude',[],'latitude',[],'range',[],...
-    'bearing',[],'sedimentThickness',[],'startPoint',[],'endPoint',[], ...
-    'maxRange',[],'rangeStep',[],'interpMethod',[]);
+SedThickProfile = struct(...
+    'latitude', [], ...
+    'longitude', [], ...
+    'bearing', [], ...
+    'range', [], ...
+    'sedimentThickness', []);

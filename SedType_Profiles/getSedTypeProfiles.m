@@ -1,173 +1,58 @@
-%  DepthProfiles = getDepthProfiles(X,Y,Z,startPoints,endPoints,rangeStep,varargin)
+%  SedTypeProfiles = getSedTypeProfiles(filePath,startPoints,endPoints,rangeStep)
 %
 %  DESCRIPTION
-%  Extracts from a (X,Y,Z) bathymetry grid the bathymetry profiles for all 
-%  transects defined by start point vector STARTPOINTS (source) and end point 
-%  vector ENDPOINTS (receiver).
-%
-%  The resolution step of the bathymetry profiles is defined by RANGESTEP. 
-%  When the selected resolution step is higher than the resolution step of 
-%  the bathymetry grid, 2D-filtering is recommended. Set the 'Filter' 
-%  property to TRUE to apply 2D-filtering to the bathymetry grid and, in
-%  that way, avoid spatial aliasing. For more information about the filtering
-%  process and the 2D mask see FILTERGRID, GETMASKSIZE, GETMASK, MFUNRECTWIN
-%  and MFUNHANNING.
+%  Extracts from a (X,Y,Z) sediment type grid the sediment type profiles 
+%  for all transects defined by start point vector STARTPOINTS (source) 
+%  and end point vector ENDPOINTS (receiver).
 %
 %  INPUT VARIABLES (fixed)
-%  - X: 'grid' of longitudes [deg]
-%  - Y: 'grid' of latitudes [deg]
-%  - Z: 'grid' of depths [m]
+%  - filePath: absolute path of the NOAA sediment thickness file.
 %  - startPoints: array of start positions for the transects. It contains one
 %    datum (lat,lon) per row ([nTransects,2]) [deg] 
 %  - endPoints: array of start positions for the transects. It contains one
 %    datum (lat,lon) per row ([nTransects,2]) [deg] 
 %  - rangeStep: resolution step for the transects [m]
 %
-%  PROPERTIES (varargin)
-%  - adjustSteps: logical value or [0,1] indicating whether the RANGESTEP is
-%    adjusted to match the end point of the transect.
-%    # FALSE or 0 (DEFAULT): the points in the transect are spaced a distance 
-%      RANGESTEP. The last point in the transect may not reach the end point 
-%      ENDPOINTS(end,:).
-%    # TRUE or 1: the points in the transect are spaced a distance different 
-%      than RANGESTEP. The last point in the transect matches the end point
-%      ENDPOINTS(end,:).
-%  - interpMethod: character string indicating the type of interpolation to
-%    be applied to the bathymetry grid.
-%    # 'nearest': no filtering is applied. The depths are the nearest
-%      neighbours of the grid to the points in the transects.
-%    # 'linear': linear 2D filtering is applied.
-%  - cutoffType: attenuation of the filter at the Nyquist frequency determined
-%    by the transect sampling resolution (fc2 = 1/2*RANGESTEP).
-%    # 0: 1st null (-inf dB) of the filter response at fc2
-%    # 1 (DEAFAULT): -6dB of the filter response at fc2
-%    # 2: -3dB of the filter response at fc2
-%  - windowType: type of window mask.
-%    # 'rectwin': rectangular window mask
-%    # 'hanning': hanning window mask
-%  - precision: number of decimal positions considered for the (x,y) values
-%    in the grid. Two x or y values that are supposed to be identical may 
-%    differ when stored due to digital precision. The PRECISION argument helps 
-%    the algorithm decide when two similar values are actually equal. By
-%    default, PRECISION = 12.
-%
 %  OUTPUT VARIABLES
-%  - DepthProfiles: multi-element structure containing the following fields
-%    # longitude: longitude of points in transect [deg]
-%    # latitude: latitude of points in transect [deg]
-%    # range: distances of points in transect relative to the start point [m]
-%    # depth: depth of points in transect [m]
+%  - SedTypeProfiles: multi-element structure containing the following fields
+%    # latitude: geographic latitude of source location in transect (deg).
+%    # longitude: geographic longitude of source location in transect (deg).
 %    # bearing: geographic direction of transect (0 = N, 90 = E)
-%    # maxRange: distance between the start and end points in transect [m]
-%    # Config: structure containing the input settings for the transect.
-%      for more details, see INITIALISECONFIG.m.
+%    # range: distances of points in transect relative to the start point [m]
+%    # sedimentType: type of sediment (from Dutkiewicz et al., 2015).
 %
 %  FUNCTION CALLS
-%  1. DepthProfiles = getDepthProfiles(X,Y,Z,startPoints,endPoints,rangeStep)
-% 
-%  2) DepthProfiles = getDepthProfiles(...,PROPERTY1,VALUE1,PROPERTY2,VALUE2,...)
-%     
-%     PROPERTIES            DEFAULT VALUE
-%     ===================================
-%     'AdjustSteps'         false
-%     'Filter'              true
-%     'CutoffType'          1
-%     'WindowType'          'rectwin'
-%     'Precision'           12
+%  1. SedTypeProfiles = getSedTypeProfiles(filePath,startPoints,endPoints,rangeStep)
 %
 %  FUNCTION DEPENDENCIES
-%  - getDepthProfiles_InputControl
+%  - getSedTypeProfiles_InputControl
+%  - getSedTypeGrid
 %  - monotonicx
 %  - boundaries
-%  - shift2angle
 %  - vincenty
 %  - vincentyDirect
-%  - filterGrid
-%  - initialiseProfile
+%  - initialiseSedTypeProfile
 %  - below360
 % 
 %  LIBRARY DEPENDENCIES
 %  - Grid_Manipulation
 %  - Grid_Filtering
 %  - Distance_Bearing
-%  
-%  CONSIDERATIONS & LIMITATIONS
-%  - (X,Y) has to be a 'grid' and Z its corresponding 'data grid'. A 'grid' 
-%    is a pair of MESHGRID type matrices (X,Y) with constant resolution
-%    step and strictly monotonic. The 'data grid' Z contains the values 
-%    of a particular magnitude (depth, temperature,...) at each position
-%    of the 'grid' (X,Y).
 %
-%  - The value for the input parameter PRECISION has to be selected according
-%    to the expected precision of grid (X,Y) (see GRIDRES).
-%
-%  - The anti-aliasing mask used for the extraction of bathymetry profiles
-%    has a particularity: at latitudes far from the equator its low cut 
-%    frequency decreases, thus its size increases (especially in its x 
-%    dimension). The cause of this change in size and shape of the mask at
-%    different latitudes is the use of a constant distance step (rangeStep [m]) 
-%    for the transects and a constant angular step (gres [deg]) for the grid; 
-%    at higher absolute latitudes the same distance RANGESTEP covers a higher 
-%    longitude range. Hence areas far from the equator are more likely to 
-%    require low frequency filtering than those close to it.
-%
-%  See also monotonicx, boundaries, shift2angle, vincenty, vincentyDirect,
-%  filterGrid, initialiseProfile, below360
+%  See also getSedTypeGrid, monotonicx, boundaries, vincenty,
+%  vincentyDirect, initialiseSedTypeProfile, below360
 
-%  VERSION 3.0
-%  Author: Guillermo Jimenez Arranz
-%  Date: 30 Mar 2023
-%  Updates
-%  - Added call to getDepthGrid to obtain a bathymetry grid that encloses
-%    the transects, instead to accepting the grid [x,y,Q] as input. 
-%  - Added function isWithinBounds to simplify the code that verifies
-%    whether the transects are within the limits of the grid. However, since 
-%    getDepthGrid is called internally, this verification step is redundant
-%    and can be removed.
-%
-%  VERSION 2.0
-%  Author: Guillermo Jimenez Arranz
-%  Date: 30 Mar 2023
-%  Updates
-%  - The 2D filtering section has been replaced by function FILTERGRID
-%  - Call to additional input arguments through property/value pairs
-%  - Introduced option to use 2D nearest-neighbour interpolation instead 
-%    of linear filtering.
-%  - Output returns a DepthProfiles structure instead of different sets of
-%    variables dependent on the input (varargout)
-%  - Added error control for the input arguments
-%
-%  VERSION 1.2
-%  Author: Guillermo Jimenez Arranz
-%  Date: 19 Feb 2021
-%  Updates
-%  - Convert array of depths Z to float if integer.
-%
-%  VERSION 1.1
-%  Author: Guillermo Jimenez Arranz
-%  Date: 07 Jun 2015
-%  Updates
-%  - Included variable input argument dp, a cell array containing the 
-%    distances to the source for all transects (one transect per cell).
-%
 %  VERSION 1.0
 %  Guillermo Jimenez Arranz
 %  email: gjarranz@gmail.com
 %  5 Jun 2015
 
-function SedTypeProfiles = getSedTypeProfiles(filePath,startPoints,...
-    endPoints,rangeStep,varargin)
-
-    % Check Number of Input Arguments
-    narginchk(4,12)
-    nVarargin = nargin - 4;
-    if rem(nVarargin,2)
-        error('Property and value input arguments must come in pairs')
-    end
+function SedTypeProfiles = getSedTypeProfiles(filePath, startPoints,...
+    endPoints, rangeStep)
 
     % Input and Error Control
     getSedTypeProfiles_InputControl(filePath,startPoints,endPoints,...
-        rangeStep,varargin);
+        rangeStep);
 
     % Extract Boundary Limits for the Set of Bathymetry Transects
     [minLon,maxLon,minLat,maxLat] = boundaries(...
@@ -203,28 +88,26 @@ function SedTypeProfiles = getSedTypeProfiles(filePath,startPoints,...
     [maxRanges,bearing1,~] = vincenty(soulat,soulon,reclat,reclon); % startPoints-endPoints distance and bearing [nTransects,1]
 
     % Initialise Profiles Structure
-    SedTypeProfiles(1) = initialiseSedTypeProfile();
+    SedTypeProfiles = initialiseSedTypeProfile();
 
-    % Generate bathymetry transects (lines of query points)
-    for k = 1:nTransects
+    % Generate sediment type transects (lines of query points)
+    for m = 1:nTransects
+        % Calculate geographic points
         rangesInTransect = (0:rangeStep:maxRanges(k))'; 
         [yp0,xp0,~] = vincentyDirect(soulat(k),soulon(k),bearing1(k),...
-            rangesInTransect,'warning',false); % geodetic positions in transect k
-        SedTypeProfiles(k).longitude = xp0; % geodetic horizontal positions in transect k
-        SedTypeProfiles(k).latitude = yp0; % geodetic vertical positions in transect k
-        SedTypeProfiles(k).range = rangesInTransect; % distances in transect k [P(k),1]
-        SedTypeProfiles(k).bearing = below360(round(bearing1(k),3),'deg+');
-        SedTypeProfiles(k).sedimentType = interp2(X,Y,Z,xp0,yp0,'nearest');
-        SedTypeProfiles(k).startPoint = single([yp0(1), xp0(1)]);
-        SedTypeProfiles(k).endPoint = single([yp0(end), xp0(end)]);
-        SedTypeProfiles(k).maxRange = maxRanges(k);
-        SedTypeProfiles(k).rangeStep = rangeStep;
-        SedTypeProfiles(k).interpMethod = 'nearest';
+            rangesInTransect,'warning',false); % geodetic positions in transect m
+
+        % Populate structure
+        SedTypeProfiles(m).longitude = soulon(m); % geodetic horizontal positions in transect m
+        SedTypeProfiles(m).latitude = soulat(m); % geodetic vertical positions in transect m
+        SedTypeProfiles(m).bearing = below360(round(bearing1(m),3),'deg+');
+        SedTypeProfiles(m).range = (0:rangeStep:maxRanges(m))'; % distances in transect m [P(m),1]
+        SedTypeProfiles(m).sedimentType = interp2(X,Y,Z,xp0,yp0,'nearest');
     end
 end
 
 function getSedTypeProfiles_InputControl(filePath,startPoints,endPoints,...
-    rangeStep,varargin)
+    rangeStep)
 
     % Error control (general)
     if ~isfile(filePath)
